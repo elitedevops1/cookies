@@ -30,59 +30,36 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Generate Gulistan News M3U
-        env:
-          MPD_URL: ${{ secrets.GULISTAN_MPD_URL }}
-          LICENSE_KEY: ${{ secrets.GULISTAN_LICENSE_KEY }}
+      - name: Generate Gulistan M3U
         run: |
           node --input-type=module <<'JS'
           import fs from "node:fs";
 
+          const mpdUrl = "YOUR_AUTHORISED_MPD_URL";
           const outputFile = "Gulistan_News.m3u";
 
           try {
-            const stream = new URL(process.env.MPD_URL);
-            const licenseKey = process.env.LICENSE_KEY?.trim();
-
-            const expectedPath =
-              "/bpk-tv/Gulistan_News_MOB/WDVLive/index.mpd";
-
-            if (
-              stream.protocol !== "https:" ||
-              stream.hostname !== "jiotvmblive.cdn.jio.com" ||
-              stream.pathname !== expectedPath
-            ) {
-              throw new Error("Invalid Gulistan News MPD URL");
+            if (!mpdUrl.startsWith("https://")) {
+              throw new Error("Configure a valid MPD URL");
             }
 
-            if (!licenseKey) {
-              throw new Error("Licence configuration missing");
-            }
+            const stream = new URL(mpdUrl);
 
-            const token = stream.searchParams.get("__hdnea__");
-
-            if (!token) {
-              throw new Error("Stream token missing");
-            }
-
-            const expiry = token.match(/(?:^|~)exp=(\d+)/);
-
-            if (expiry && Number(expiry[1]) <= Date.now() / 1000) {
-              throw new Error("Stream URL expired");
+            if (!stream.pathname.endsWith(".mpd")) {
+              throw new Error("Expected MPD manifest");
             }
 
             const m3u = [
+              '#EXTM3U',
               '#EXTINF:-1 tvg-id="807" group-title="JioStarTv" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/Gulistan_News.png",Gulistan News',
-              '#KODIPROP:inputstream.adaptive.license_type=clearkey',
-              '#KODIPROP:inputstream.adaptive.license_key=' + licenseKey,
               '#KODIPROP:inputstream.adaptive.manifest_type=mpd',
               stream.href
             ].join("\n") + "\n";
 
-            fs.writeFileSync(outputFile + ".tmp", m3u, "utf8");
+            fs.writeFileSync(outputFile + ".tmp", m3u);
             fs.renameSync(outputFile + ".tmp", outputFile);
 
-            console.log("SUCCESS: Gulistan News M3U generated");
+            console.log("SUCCESS: Playlist generated");
 
           } catch (error) {
             console.error("ERROR:", error.message);
@@ -106,5 +83,4 @@ jobs:
           fi
 
           git commit -m "Auto update Gulistan News"
-
           git push origin main
