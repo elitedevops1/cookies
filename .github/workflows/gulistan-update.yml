@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: gulistan-news-update
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -19,89 +23,70 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          persist-credentials: true
+          fetch-depth: 0
 
-      - name: Fetch and Generate Gulistan M3U
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Generate Gulistan News M3U
+        env:
+          MPD_URL: ${{ secrets.GULISTAN_MPD_URL }}
+          LICENSE_KEY: ${{ secrets.GULISTAN_LICENSE_KEY }}
         run: |
           node --input-type=module <<'JS'
           import fs from "node:fs";
 
-          const sourceUrl =
-            "https://streamxyash.pages.dev/player?id=931";
+          const outputFile = "Gulistan_News.m3u";
 
           try {
-            const response = await fetch(sourceUrl, {
-              method: "GET",
-              redirect: "manual",
-              cache: "no-store",
-              headers: {
-                "User-Agent":
-                  "OTT Navigator/1.7.2.2 (Linux;Android 11; en; 1nsjitl)",
-                "Cache-Control": "no-cache",
-                "Pragma": "no-cache"
-              }
-            });
+            const stream = new URL(process.env.MPD_URL);
+            const licenseKey = process.env.LICENSE_KEY?.trim();
 
-            console.log("HTTP STATUS:", response.status);
+            const expectedPath =
+              "/bpk-tv/Gulistan_News_MOB/WDVLive/index.mpd";
 
-            if (![301, 302, 303, 307, 308].includes(response.status)) {
-              const body = await response.text();
-
-              console.log("SOURCE RESPONSE:", body.slice(0, 500));
-
-              throw new Error(
-                `Expected redirect, received HTTP ${response.status}`
-              );
+            if (
+              stream.protocol !== "https:" ||
+              stream.hostname !== "jiotvmblive.cdn.jio.com" ||
+              stream.pathname !== expectedPath
+            ) {
+              throw new Error("Invalid Gulistan News MPD URL");
             }
 
-            const location = response.headers.get("location");
-
-            if (!location) {
-              throw new Error("Redirect Location header missing");
+            if (!licenseKey) {
+              throw new Error("Licence configuration missing");
             }
 
-            const redirectUrl = new URL(location, sourceUrl);
-
-            const token =
-              redirectUrl.searchParams.get("__hdnea__");
+            const token = stream.searchParams.get("__hdnea__");
 
             if (!token) {
-              console.log("LOCATION HOST:", redirectUrl.host);
-              console.log("LOCATION PATH:", redirectUrl.pathname);
-              console.log(
-                "QUERY PARAMETERS:",
-                [...redirectUrl.searchParams.keys()]
-              );
-
-              throw new Error(
-                "HDNEA token not found in redirect Location"
-              );
+              throw new Error("Stream token missing");
             }
 
-            const streamUrl =
-              "https://jiotvmblive.cdn.jio.com/" +
-              "bpk-tv/Gulistan_News_MOB/WDVLive/index.mpd" +
-              "?__hdnea__=" + token;
+            const expiry = token.match(/(?:^|~)exp=(\d+)/);
+
+            if (expiry && Number(expiry[1]) <= Date.now() / 1000) {
+              throw new Error("Stream URL expired");
+            }
 
             const m3u = [
               '#EXTINF:-1 tvg-id="807" group-title="JioStarTv" tvg-logo="https://jiotvimages.cdn.jio.com/dare_images/images/Gulistan_News.png",Gulistan News',
               '#KODIPROP:inputstream.adaptive.license_type=clearkey',
-              '#KODIPROP:inputstream.adaptive.license_key=33bd380c97d252a0b9835fda391d395a:555d0da3a0dbd38d02b7ecc29d003e23',
+              '#KODIPROP:inputstream.adaptive.license_key=' + licenseKey,
               '#KODIPROP:inputstream.adaptive.manifest_type=mpd',
-              streamUrl
+              stream.href
             ].join("\n") + "\n";
 
-            fs.writeFileSync(
-              "Gulistan_News.m3u",
-              m3u,
-              "utf8"
-            );
+            fs.writeFileSync(outputFile + ".tmp", m3u, "utf8");
+            fs.renameSync(outputFile + ".tmp", outputFile);
 
             console.log("SUCCESS: Gulistan News M3U generated");
-            console.log("TOKEN: Extracted successfully (hidden)");
 
           } catch (error) {
             console.error("ERROR:", error.message);
+            console.log("Previous M3U preserved.");
             process.exit(1);
           }
           JS
@@ -116,9 +101,10 @@ jobs:
           git add Gulistan_News.m3u
 
           if git diff --cached --quiet; then
-            echo "No changes detected. Token may be unchanged."
+            echo "No changes detected."
             exit 0
           fi
 
-          git commit -m "Auto update Gulistan News token"
+          git commit -m "Auto update Gulistan News"
+
           git push origin main
