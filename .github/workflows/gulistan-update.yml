@@ -27,7 +27,7 @@ jobs:
           import fs from "node:fs";
 
           const sourceUrl =
-            "https://hjh-545.pages.dev/stream?id=gulistannews";
+            "https://streamxyash.pages.dev/player?id=931";
 
           try {
             const response = await fetch(sourceUrl, {
