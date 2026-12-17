@@ -36,7 +36,7 @@ jobs:
           import fs from "node:fs";
 
           const sourceUrl =
-            "https://streamxyash.pages.dev/player?id=807";
+            "https://premiumplugx.net/stream?id=gulistannews";
 
           const outputFile = "Gulistan_News.m3u";
 
